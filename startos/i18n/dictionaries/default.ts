@@ -71,6 +71,17 @@ const dict = {
   'Must match the location name exactly': 53,
   'Enter a name different from the current one': 54,
   'The current admin password stops working.': 55,
+
+  // main.ts, shared volumes
+  'Shared Volumes': 56,
+  'Shown beside your locations: ${names}': 57,
+  'Not available: ${names}': 58,
+  'Not shown: ${names}': 59,
+
+  // utils.ts, shared volumes
+  'A shared volume named ${name} is given to NextExplorer': 60,
+  '${name} is a name NextExplorer reserves or hides': 61,
+  'a location is also named ${name}': 62,
 } as const
 
 /**

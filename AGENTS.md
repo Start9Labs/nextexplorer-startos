@@ -35,6 +35,8 @@ verified, tried, and decided belongs in the commit message and the PR body.
 ## This repo
 
 - **Leave the daemon exec user unset.** The entrypoint needs root to prepare ownership of the config and cache mounts before dropping to uid 1000.
-- **Keep the `prepare-storage` oneshot.** The entrypoint never chowns `/mnt`, so without it the app browses but every write fails silently.
+- **Keep the `prepare-storage` oneshot, in its own subcontainer.** The entrypoint never chowns the storage, so without it every write fails silently; in `nextexplorer-sub` its recursive chown would re-own the user's shared volumes.
+- **Never mount `data` whole under `/mnt/volumes`.** Shared volumes mount there at `/mnt/volumes/<name>`, the path every package uses; a mountpoint inside `data` survives revocation and catches writes. Locations are bound one by one, so a location change needs a restart.
+- **Keep the `volume-paths` oneshot and the `sharedVolumes` record in `startos.json`.** NextExplorer keys favorites, shares, rules and account assignments by path; without them a rename breaks those, and a revoked volume's share links open whichever volume later takes its name.
 - **Never substitute an empty string for a missing secret.** NextExplorer skips its admin bootstrap below six characters and leaves its setup wizard open.
 - **Don't change the env `main.ts` forces.** Turning `USER_VOLUMES` or `USER_DIR_ENABLED` off gives every account every location, and setting `PUBLIC_URL` pins CORS to one of the several addresses StartOS serves.

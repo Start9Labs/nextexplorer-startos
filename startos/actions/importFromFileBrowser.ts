@@ -1,10 +1,17 @@
 import { manifest as filebrowserManifest } from 'filebrowser-quantum-startos/startos/manifest'
 import { i18n } from '../i18n'
 import { sdk } from '../sdk'
-import { importLocation, importMountpoint, volumeRoot } from '../utils'
+import {
+  dataMounts,
+  dataPath,
+  importLocation,
+  importMountpoint,
+  listLocations,
+  reloadLocations,
+} from '../utils'
 
 const source = 'filebrowser'
-const target = `${volumeRoot}/${importLocation}`
+const target = `${dataPath}/${importLocation}`
 
 // Runs as root inside the image; reflinks where the filesystem allows, so a
 // copy shares storage with the original until either side changes.
@@ -91,23 +98,17 @@ export const importFromFileBrowser = sdk.Action.withoutInput(
       )
     }
 
+    const created = !(await listLocations()).includes(importLocation)
     const { stdout } = await sdk.SubContainer.withTemp(
       effects,
       { imageId: 'nextexplorer' },
-      sdk.Mounts.of()
-        .mountVolume({
-          volumeId: 'data',
-          subpath: null,
-          mountpoint: volumeRoot,
-          readonly: false,
-        })
-        .mountDependency<typeof filebrowserManifest>({
-          dependencyId: source,
-          volumeId: 'data',
-          subpath: null,
-          mountpoint: importMountpoint,
-          readonly: true,
-        }),
+      dataMounts.mountDependency<typeof filebrowserManifest>({
+        dependencyId: source,
+        volumeId: 'data',
+        subpath: null,
+        mountpoint: importMountpoint,
+        readonly: true,
+      }),
       'import-from-filebrowser',
       (sub) =>
         sub.execFail(['node', '-e', copyScript], {
@@ -115,6 +116,8 @@ export const importFromFileBrowser = sdk.Action.withoutInput(
           timeout: null,
         }),
     )
+
+    if (created) await reloadLocations(effects)
 
     const n: Summary = JSON.parse(stdout.toString().trim().split('\n').pop()!)
     console.info(

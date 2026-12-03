@@ -1,7 +1,7 @@
 import { rm } from 'node:fs/promises'
 import { i18n } from '../../i18n'
 import { sdk } from '../../sdk'
-import { listLocations, nextcloudHint } from '../../utils'
+import { listLocations, nextcloudHint, reloadLocations } from '../../utils'
 
 const { InputSpec, Value, Variants } = sdk
 
@@ -69,6 +69,7 @@ export const removeLocation = sdk.Action.withInput(
       throw new Error(i18n('There is no location named ${name}', { name }))
     }
     await rm(sdk.volumes.data.subpath(name), { recursive: true })
+    await reloadLocations(effects)
 
     return {
       version: '1',
