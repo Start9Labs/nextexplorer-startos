@@ -3,40 +3,85 @@ import { i18n } from './i18n'
 import { sdk } from './sdk'
 import {
   adminEmail,
-  defaultLocation,
-  mounts,
+  appMounts,
+  dataMounts,
+  dataPath,
+  prepareLocations,
+  sharedVolumeConflict,
   uiPort,
-  usersDir,
+  volumePath,
   volumeRoot,
 } from './utils'
+import { reconcileVolumePaths } from './volumePaths'
 
 export const main = sdk.setupMain(async ({ effects }) => {
   console.info(i18n('Starting NextExplorer'))
 
-  const store = await storeJson.read().const(effects)
-  if (!store?.adminPassword || !store.sessionSecret) {
+  const secrets = await storeJson
+    .read((s) => ({
+      adminPassword: s.adminPassword,
+      sessionSecret: s.sessionSecret,
+    }))
+    .const(effects)
+  if (!secrets?.adminPassword || !secrets.sessionSecret) {
     // NextExplorer skips its admin bootstrap for a password under six characters.
     throw new Error('Generated secrets are missing from the package store')
   }
 
+  // Granting, revoking, renaming or changing a volume re-runs main.
+  const grants = await sdk.getSharedVolumes(effects).const()
+  const locations = await prepareLocations(grants.map((volume) => volume.name))
+
   const subcontainer = sdk.SubContainer.of(
     effects,
     { imageId: 'nextexplorer' },
-    mounts,
+    appMounts(locations),
     'nextexplorer-sub',
   )
 
+  const mounted: string[] = []
+  const unavailable: string[] = []
+  const conflicts: string[] = []
+  const paths: Record<string, string | null> = {}
+  for (const volume of grants) {
+    const conflict = sharedVolumeConflict(volume.name, locations)
+    if (conflict) {
+      paths[volume.id] = null
+      conflicts.push(`${volume.name} (${conflict})`)
+      continue
+    }
+    paths[volume.id] = volume.name
+    const outcome = await subcontainer.tryMountSharedVolume({
+      id: volume.id,
+      mountpoint: volumePath(volume.name),
+      readonly: volume.readonly,
+    })
+    ;(outcome.kind === 'mounted' ? mounted : unavailable).push(volume.name)
+  }
+
   return sdk.Daemons.of(effects)
     .addOneshot('prepare-storage', {
+      // Its own subcontainer, so the chown never reaches a shared volume.
+      subcontainer: sdk.SubContainer.of(
+        effects,
+        { imageId: 'nextexplorer' },
+        dataMounts,
+        'storage-sub',
+      ),
+      exec: {
+        // The image's entrypoint chowns /config and /cache but never the storage.
+        command: ['chown', '-R', '1000:1000', dataPath],
+        user: 'root',
+      },
+      requires: [],
+    })
+    .addOneshot('volume-paths', {
       subcontainer,
       exec: {
-        // The image's entrypoint chowns /config and /cache but never the storage root.
-        command: [
-          'sh',
-          '-c',
-          `{ [ -n "$(find ${volumeRoot} -mindepth 1 -maxdepth 1 -type d ! -name '.*' ! -name ${usersDir})" ] || mkdir ${volumeRoot}/${defaultLocation}; } && chown -R 1000:1000 ${volumeRoot}`,
-        ],
-        user: 'root',
+        fn: async (subcontainer) => {
+          await reconcileVolumePaths(subcontainer, paths)
+          return null
+        },
       },
       requires: [],
     })
@@ -47,11 +92,12 @@ export const main = sdk.setupMain(async ({ effects }) => {
         env: {
           AUTH_ADMIN_EMAIL: adminEmail,
           // Upstream re-asserts this on every start, not only the first.
-          AUTH_ADMIN_PASSWORD: store.adminPassword,
-          SESSION_SECRET: store.sessionSecret,
+          AUTH_ADMIN_PASSWORD: secrets.adminPassword,
+          SESSION_SECRET: secrets.sessionSecret,
           // The OS proxy strips the client's own header and writes exactly one hop.
           TRUST_PROXY: '1',
           TERMINAL_ENABLED: 'false',
+          VOLUME_ROOT: volumeRoot,
           // Off, every account reads and writes every volume under VOLUME_ROOT.
           USER_VOLUMES: 'true',
           USER_DIR_ENABLED: 'true',
@@ -69,6 +115,44 @@ export const main = sdk.setupMain(async ({ effects }) => {
             },
           ),
       },
-      requires: ['prepare-storage'],
+      requires: ['prepare-storage', 'volume-paths'],
     })
+    .addHealthCheck('shared-volumes', () =>
+      grants.length
+        ? {
+            ready: {
+              display: i18n('Shared Volumes'),
+              // Decided when the volumes were mounted, so check once.
+              gracePeriod: 0,
+              trigger: async function* () {
+                yield
+              },
+              fn: () => {
+                const lines = [
+                  mounted.length &&
+                    i18n('Shown beside your locations: ${names}', {
+                      names: mounted.join(', '),
+                    }),
+                  unavailable.length &&
+                    i18n('Not available: ${names}', {
+                      names: unavailable.join(', '),
+                    }),
+                  conflicts.length &&
+                    i18n('Not shown: ${names}', {
+                      names: conflicts.join(', '),
+                    }),
+                ].filter((l): l is string => !!l)
+                return {
+                  result:
+                    unavailable.length || conflicts.length
+                      ? ('failure' as const)
+                      : ('success' as const),
+                  message: lines.join('. '),
+                }
+              },
+            },
+            requires: [],
+          }
+        : null,
+    )
 })

@@ -12,6 +12,7 @@ export const manifest = setupManifest({
   description: { short, long },
   // `data` is load-bearing: sibling packages mount it by name.
   volumes: ['data', 'config', 'cache'],
+  sharedVolumes: true,
   images: {
     nextexplorer: {
       source: {

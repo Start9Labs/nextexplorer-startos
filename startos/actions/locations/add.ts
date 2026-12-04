@@ -1,11 +1,12 @@
-import { chown, mkdir } from 'node:fs/promises'
 import { i18n } from '../../i18n'
 import { sdk } from '../../sdk'
 import {
   checkNewLocationName,
   listLocations,
   locationNamePattern,
+  makeLocation,
   nextcloudHint,
+  reloadLocations,
 } from '../../utils'
 
 const { InputSpec, Value } = sdk
@@ -42,10 +43,9 @@ export const addLocation = sdk.Action.withInput(
     if (caller && (await listLocations()).includes(input.name.trim())) {
       return null
     }
-    const name = await checkNewLocationName(input.name)
-    const path = sdk.volumes.data.subpath(name)
-    await mkdir(path)
-    await chown(path, 1000, 1000)
+    const name = await checkNewLocationName(effects, input.name)
+    await makeLocation(name)
+    await reloadLocations(effects)
 
     return {
       version: '1',
