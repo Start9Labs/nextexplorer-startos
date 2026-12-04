@@ -83,7 +83,9 @@ Three volumes, split by durability.
 
 Hidden entries and plain files at the top of `data` are not bound, and a directory another service creates there appears as a location only after the next restart.
 
-Releases up to `4.0.1:2` mounted `data` whole at `/mnt`. The `4.0.1:3` migration rewrites per-account volume assignments, trash zone roots and trash item origins and restore destinations under `/mnt` to `/mnt/volumes`. A marker in the same database transaction keeps a retried migration from rewriting those paths twice.
+Releases up to `4.0.1:2` mounted `data` whole at `/mnt`. The `4.0.1:3` migration rewrites per-account volume assignments, trash zone roots and trash item origins and restore destinations under `/mnt` to `/mnt/volumes`. A marker in the same database transaction keeps a retried migration from rewriting those paths twice. An assignment of `/mnt` itself is removed, with the share links made through it: kept, it would reach every shared volume.
+
+An administrator who assigns `/mnt/volumes` itself in an account's **Volumes** tab gives that account every location and every shared volume, including ones granted later.
 
 `FileBrowser` exists only after [Import Files from File Browser](#import-files-from-file-browser) has run; it is an ordinary location: rename or remove it with the [Locations](#locations-add-rename-remove) actions, or move its contents into `Files` from the UI.
 
@@ -97,8 +99,8 @@ The application's database is `/config/app.db`. Search and folder-size indexes l
 
 One model: the two secrets the package owns.
 
-| File           | Format | Modelled                 | Written by                                 |
-| -------------- | ------ | ------------------------ | ------------------------------------------ |
+| File           | Format | Modelled                | Written by                                |
+| -------------- | ------ | ----------------------- | ----------------------------------------- |
 | `startos.json` | JSON   | Yes — `FileHelper.json` | Install and the Set Admin Password action |
 
 NextExplorer has no configuration file worth binding: it is configured entirely by environment variables, plus a JSON file and SQLite tables it manages itself.
@@ -264,6 +266,8 @@ Note the size implication: `data` is the whole file tree, so the backup is as la
 5. **Importing from File Browser carries files only.** Accounts, passwords, folder scopes and share links are not converted — see [Import Files from File Browser](#import-files-from-file-browser).
 6. **No riscv64 build.** x86_64 and aarch64 only.
 7. **Locations are bound at start.** Adding, renaming or removing one restarts the service — see [Volume and Data Layout](#volume-and-data-layout).
+8. **A permanent delete can empty a whole location or writable shared volume.** NextExplorer refuses to delete a location when the request names it from the top level, but not when it is named through `..` from a sibling or through the root of a writable share. The contents go; the mountpoint stays. Only an account or share link that can already delete every file inside can do this.
+9. **Symbolic links can cross locations.** NextExplorer confines a path to `VOLUME_ROOT` after following links, not to the location, assignment or share link it was reached through. A link inside one location or shared volume, such as one another service writes onto a shared volume, can open files in another for anyone who can reach the link.
 
 ---
 

@@ -130,6 +130,12 @@ db.transaction(() => {
   if (change.op === 'moveRoot') {
     const key = 'startos:volume-root-v1'
     if (read.get(key)) return
+    // The old root also held _users, and the new one holds every shared volume.
+    if (has('user_volumes')) {
+      for (const { id } of db.prepare('SELECT id FROM user_volumes WHERE path = ?').all(change.from))
+        forgetShares('user_volume', id)
+      db.prepare('DELETE FROM user_volumes WHERE path = ?').run(change.from)
+    }
     const parked = 'startos-volume-root-' + randomUUID()
     moveAbsolute(change.from, parked)
     moveAbsolute(parked, root)

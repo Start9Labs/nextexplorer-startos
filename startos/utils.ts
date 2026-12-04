@@ -94,7 +94,10 @@ export const prepareLocations = async (sharedNames: string[]) => {
   await mkdir(sdk.volumes.data.subpath(usersDir), { recursive: true })
   const locations = await listLocations()
   if (locations.length) return locations
-  const taken = new Set([...sharedNames, ...(await readdir(sdk.volumes.data.path))])
+  const taken = new Set([
+    ...sharedNames,
+    ...(await readdir(sdk.volumes.data.path)),
+  ])
   let name = defaultLocation
   for (let suffix = 2; taken.has(name); suffix++) {
     name = `${defaultLocation} (${suffix})`
