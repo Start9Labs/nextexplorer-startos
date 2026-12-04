@@ -169,7 +169,7 @@ The manifest declares `sharedVolumes: true`, which is what requires StartOS 0.4.
 
 The `volume-paths` oneshot stores the effective names by volume ID in `/config/app.db`. It commits that record in the same SQLite transaction as the path changes, before NextExplorer starts.
 
-- **Renamed volume:** moves administrator favorites, recent destinations and folder preferences, volume-space shares (including those kept in trash), account assignment paths, trash paths, access rules and indexing exclusions. Moved access rules go to the front of the list in their original order. Where another rule or an account's label already uses the new name, only rules that restrict access move, so a rename never loosens access there. Non-admin favorites and preferences still use the label of their assignment.
+- **Renamed volume:** moves administrator favorites, recent destinations and folder preferences, volume-space shares (including those kept in trash), account assignment paths, trash paths, access rules and indexing exclusions. Moved access rules keep their order when the new name has no access rule or account label. At a name already in use, only rules that restrict access move. If a read-only rule moves there, hidden rules at that name take precedence. Non-admin favorites and preferences still use the label of their assignment.
 - **Offline:** preserves bindings at the granted name. The inaccessible mount placeholder stays there while the source is offline.
 - **Name not shown:** parks bindings at an unmounted path until the same volume can use a visible name again.
 - **Revoked volume:** removes direct account assignments and active and suspended share links under the volume. A share tied to an account assignment is retired with that assignment.

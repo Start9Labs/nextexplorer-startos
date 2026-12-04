@@ -81,9 +81,6 @@ const moveSettings = (departures) => {
     return [name, clean.slice(name.length)]
   }
   const labels = new Set(has('user_volumes') ? db.prepare('SELECT DISTINCT label FROM user_volumes').pluck().all() : [])
-  // Copies lead the list, keeping their order. Where another rule or label
-  // already governs the destination, only restricting copies move, so no copy
-  // loosens access there.
   updateSetting('access', (value) => {
     if (!Array.isArray(value?.rules)) return false
     const first = (rule) => split(rule.path)[0]
@@ -96,7 +93,17 @@ const moveSettings = (departures) => {
       if (!to || (contested.has(to) && (rule.permissions ?? 'rw') === 'rw')) return []
       return [{ ...rule, id: labels.has(name) ? randomUUID() : rule.id, path: to + suffix }]
     })
-    return { ...value, rules: [...copies, ...kept] }
+    const copiedReadOnlyNames = new Set(
+      copies.filter((rule) => rule.permissions === 'ro').map(first).filter((name) => contested.has(name))
+    )
+    // NextExplorer stops at the first matching rule.
+    const hideFirst = (rule) =>
+      rule.permissions === 'hidden' && copiedReadOnlyNames.has(first(rule))
+    const rules = [...copies, ...kept]
+    return {
+      ...value,
+      rules: [...rules.filter(hideFirst), ...rules.filter((rule) => !hideFirst(rule))],
+    }
   })
   for (const key of ['searchIndex', 'folderSize']) {
     updateSetting(key, (value) => Array.isArray(value?.excludedPaths) && {
