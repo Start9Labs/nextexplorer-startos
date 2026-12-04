@@ -53,17 +53,18 @@ const move = (from, to) => {
   }
   moveAbsolute(mountPath(from), mountPath(to))
 }
+const forgetAssignments = (where, ...args) => {
+  if (!has('user_volumes')) return
+  for (const { id } of db.prepare(\`SELECT id FROM user_volumes WHERE \${where}\`).all(...args))
+    forgetShares('user_volume', id)
+  db.prepare(\`DELETE FROM user_volumes WHERE \${where}\`).run(...args)
+}
 // An incoming volume must not inherit a different volume's shares or assignments.
 const forgetBindings = (name) => {
   for (const t of logical)
     db.prepare(\`DELETE FROM \${t} WHERE user_id IN (\${admins}) AND \${under('path')}\`).run(...range(name))
   forgetShares('volume', name)
-  if (has('user_volumes')) {
-    const args = range(mountPath(name))
-    for (const { id } of db.prepare(\`SELECT id FROM user_volumes WHERE \${under('path')}\`).all(...args))
-      forgetShares('user_volume', id)
-    db.prepare(\`DELETE FROM user_volumes WHERE \${under('path')}\`).run(...args)
-  }
+  forgetAssignments(under('path'), ...range(mountPath(name)))
 }
 const updateSetting = (key, edit) => {
   if (!has('system_settings')) return
@@ -130,15 +131,11 @@ db.transaction(() => {
   if (change.op === 'moveRoot') {
     const key = 'startos:volume-root-v1'
     if (read.get(key)) return
-    // The old root also held _users, and the new one holds every shared volume.
-    if (has('user_volumes')) {
-      for (const { id } of db.prepare('SELECT id FROM user_volumes WHERE path = ?').all(change.from))
-        forgetShares('user_volume', id)
-      db.prepare('DELETE FROM user_volumes WHERE path = ?').run(change.from)
-    }
     const parked = 'startos-volume-root-' + randomUUID()
     moveAbsolute(change.from, parked)
     moveAbsolute(parked, root)
+    // Legacy assignments must not cover the shared-volume root.
+    forgetAssignments("path = ? OR path = '/' OR instr(?, path || '/') = 1", root, root)
     write.run(key, root)
   } else {
     const key = 'startos:volume-names'

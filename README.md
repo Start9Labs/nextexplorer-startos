@@ -83,9 +83,9 @@ Three volumes, split by durability.
 
 Hidden entries and plain files at the top of `data` are not bound, and a directory another service creates there appears as a location only after the next restart.
 
-Releases up to `4.0.1:2` mounted `data` whole at `/mnt`. The `4.0.1:3` migration rewrites per-account volume assignments, trash zone roots and trash item origins and restore destinations under `/mnt` to `/mnt/volumes`. A marker in the same database transaction keeps a retried migration from rewriting those paths twice. An assignment of `/mnt` itself is removed, with the share links made through it: kept, it would reach every shared volume.
+Releases up to `4.0.1:2` mounted `data` whole at `/mnt`. The `4.0.1:3` migration rewrites per-account volume assignments, trash zone roots and trash item origins and restore destinations under `/mnt` to `/mnt/volumes`. A marker in the same database transaction keeps a retried migration from rewriting those paths twice. The migration removes assignments that would cover the entire new root and share links made through them, rather than expanding access to shared volumes.
 
-An administrator who assigns `/mnt/volumes` itself in an account's **Volumes** tab gives that account every location and every shared volume, including ones granted later.
+NextExplorer still accepts new assignments that cover the whole storage root. Such an assignment includes shared volumes granted later.
 
 `FileBrowser` exists only after [Import Files from File Browser](#import-files-from-file-browser) has run; it is an ordinary location: rename or remove it with the [Locations](#locations-add-rename-remove) actions, or move its contents into `Files` from the UI.
 
@@ -170,7 +170,8 @@ The manifest declares `sharedVolumes: true`, which is what requires StartOS 0.4.
 The `volume-paths` oneshot stores the effective names by volume ID in `/config/app.db`. It commits that record in the same SQLite transaction as the path changes, before NextExplorer starts.
 
 - **Renamed volume:** moves administrator favorites, recent destinations and folder preferences, volume-space shares (including those kept in trash), account assignment paths, trash paths, access rules and indexing exclusions. Non-admin favorites and preferences still use the label of their assignment.
-- **Offline or not shown:** preserves bindings while the grant remains. When a name cannot be mounted, its bindings point at an unmounted path until the volume can be shown again.
+- **Offline:** preserves bindings at the granted name. The inaccessible mount placeholder stays there while the source is offline.
+- **Name not shown:** parks bindings at an unmounted path until the same volume can use a visible name again.
 - **Revoked volume:** removes direct account assignments and active and suspended share links under the volume. A share tied to an account assignment is retired with that assignment.
 - **New mount name:** retires stale direct assignments and shares at that name before exposing the volume, including ones left by a removed package-owned location. The search and folder-size indexes are rebuilt after a change in mount names.
 
@@ -266,8 +267,8 @@ Note the size implication: `data` is the whole file tree, so the backup is as la
 5. **Importing from File Browser carries files only.** Accounts, passwords, folder scopes and share links are not converted — see [Import Files from File Browser](#import-files-from-file-browser).
 6. **No riscv64 build.** x86_64 and aarch64 only.
 7. **Locations are bound at start.** Adding, renaming or removing one restarts the service — see [Volume and Data Layout](#volume-and-data-layout).
-8. **A permanent delete can empty a whole location or writable shared volume.** NextExplorer refuses to delete a location when the request names it from the top level, but not when it is named through `..` from a sibling or through the root of a writable share. The contents go; the mountpoint stays. Only an account or share link that can already delete every file inside can do this.
-9. **Symbolic links can cross locations.** NextExplorer confines a path to `VOLUME_ROOT` after following links, not to the location, assignment or share link it was reached through. A link inside one location or shared volume, such as one another service writes onto a shared volume, can open files in another for anyone who can reach the link.
+8. **A permanent delete can empty a writable volume.** NextExplorer does not consistently guard volume roots before recursive removal. It checks the target's permission, not the rules on every descendant.
+9. **A volume-space share can cross locations through symbolic links.** NextExplorer checks the resolved path against `VOLUME_ROOT`, not the directory that was shared. Paths reached through account assignments are confined to the assignment's root.
 
 ---
 
