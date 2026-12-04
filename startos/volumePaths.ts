@@ -81,18 +81,22 @@ const moveSettings = (departures) => {
     return [name, clean.slice(name.length)]
   }
   const labels = new Set(has('user_volumes') ? db.prepare('SELECT DISTINCT label FROM user_volumes').pluck().all() : [])
-  updateSetting('access', (value) => Array.isArray(value?.rules) && {
-    ...value,
-    rules: value.rules.flatMap((rule) => {
+  // Copies lead the list, keeping their order. Where another rule or label
+  // already governs the destination, only restricting copies move, so no copy
+  // loosens access there.
+  updateSetting('access', (value) => {
+    if (!Array.isArray(value?.rules)) return false
+    const first = (rule) => split(rule.path)[0]
+    const destinations = new Set([...departures.values()].filter(Boolean))
+    const kept = value.rules.filter((rule) => !departures.has(first(rule)) || labels.has(first(rule)))
+    const contested = new Set([...kept.map(first), ...labels].filter((name) => destinations.has(name)))
+    const copies = value.rules.filter((rule) => departures.has(first(rule))).flatMap((rule) => {
       const [name, suffix] = split(rule.path)
-      if (!departures.has(name)) return [rule]
       const to = departures.get(name)
-      const aliasRemains = labels.has(name)
-      return [
-        ...(aliasRemains ? [rule] : []),
-        ...(to ? [{ ...rule, id: aliasRemains ? randomUUID() : rule.id, path: to + suffix }] : []),
-      ]
-    }),
+      if (!to || (contested.has(to) && (rule.permissions ?? 'rw') === 'rw')) return []
+      return [{ ...rule, id: labels.has(name) ? randomUUID() : rule.id, path: to + suffix }]
+    })
+    return { ...value, rules: [...copies, ...kept] }
   })
   for (const key of ['searchIndex', 'folderSize']) {
     updateSetting(key, (value) => Array.isArray(value?.excludedPaths) && {
