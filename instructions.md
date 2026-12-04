@@ -62,7 +62,7 @@ Things to know:
 
 - **Only you see it at first.** The admin account sees every location. Other accounts see a shared volume only after you add it in their **Volumes** tab, the same as **Files**.
 - **A StartOS backup of NextExplorer does not include shared volumes.** Back each volume up on its own.
-- **Renaming the volume in StartOS keeps things working.** Your favorites, share links, access rules and the accounts you gave it to follow the new name.
+- **Favorites, share links and account assignments follow a rename in StartOS.** If the new name already has access rules or is used as an account's volume label, check the rules after the rename: access can become more restrictive.
 - **Removing NextExplorer's access forgets what pointed into the volume:** share links, favorites, access rules, and the accounts you gave it to. Giving access again does not bring them back.
 - **If a volume is offline** (an unplugged drive, a network share that is down), NextExplorer keeps running, the volume shows empty, and the **Shared Volumes** health check names it.
 - **A volume with a name NextExplorer cannot use is not shown**, and the health check says why. Rename it or, if a location has the same name, rename that location. If the grant is still in place, the volume keeps its links and assignments.
