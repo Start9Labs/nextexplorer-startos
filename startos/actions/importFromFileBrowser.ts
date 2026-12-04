@@ -2,6 +2,7 @@ import { manifest as filebrowserManifest } from 'filebrowser-quantum-startos/sta
 import { i18n } from '../i18n'
 import { sdk } from '../sdk'
 import {
+  checkNewLocationName,
   dataMounts,
   dataPath,
   importLocation,
@@ -99,6 +100,7 @@ export const importFromFileBrowser = sdk.Action.withoutInput(
     }
 
     const created = !(await listLocations()).includes(importLocation)
+    if (created) await checkNewLocationName(effects, importLocation)
     const { stdout } = await sdk.SubContainer.withTemp(
       effects,
       { imageId: 'nextexplorer' },
@@ -117,9 +119,8 @@ export const importFromFileBrowser = sdk.Action.withoutInput(
         }),
     )
 
-    if (created) await reloadLocations(effects)
-
     const n: Summary = JSON.parse(stdout.toString().trim().split('\n').pop()!)
+    if (created && n.dirs) await reloadLocations(effects)
     console.info(
       `${i18n('Imported files from File Browser')}: ${JSON.stringify(n)}`,
     )

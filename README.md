@@ -77,13 +77,13 @@ Three volumes, split by durability.
 | `config` | `/config`                           | The SQLite database, the package store, and branding          |
 | `cache`  | `/cache`                            | Thumbnails, the session store, and search/folder-size indexes |
 
-`/mnt/volumes` is `VOLUME_ROOT`, and NextExplorer lists each of its immediate subdirectories under **Locations** in the UI (upstream's docs and API call them volumes). It lives on the subcontainer's own filesystem and holds only mounts: each location is a directory at the top of the `data` volume, bound there by name when the service starts, and each granted [shared volume](#shared-volumes) is mounted beside them at `/mnt/volumes/<volume name>`. Locations are therefore fixed for the life of a start, and the location actions restart the service. When `data` holds no location, `main` creates `Files` before binding, so there is always something to click.
+`/mnt/volumes` is `VOLUME_ROOT`, and NextExplorer lists each of its immediate subdirectories under **Locations** in the UI (upstream's docs and API call them volumes). It lives on the subcontainer's own filesystem and holds only mounts: each location is a directory at the top of the `data` volume, bound there by name when the service starts, and each granted [shared volume](#shared-volumes) is mounted beside them at `/mnt/volumes/<volume name>`. Locations are therefore fixed for the life of a start, and the location actions restart the service. When `data` holds no location, `main` creates `Files` or the first free numbered variant without taking a granted volume's name.
 
 `_users` is the exception: bound at `/mnt/volumes/_users`, it is `USER_ROOT`, holding one private directory per account, and NextExplorer excludes the name from the Locations list and from the admin's folder picker.
 
 Hidden entries and plain files at the top of `data` are not bound, and a directory another service creates there appears as a location only after the next restart.
 
-Releases up to `4.0.1:2` mounted `data` whole at `/mnt`. The `4.0.1:3` migration rewrites the absolute paths NextExplorer stored under `/mnt` — per-account volume assignments, trash zone roots and trash item origins — to `/mnt/volumes`. Every other path NextExplorer stores is relative to `VOLUME_ROOT` and is unaffected.
+Releases up to `4.0.1:2` mounted `data` whole at `/mnt`. The `4.0.1:3` migration rewrites per-account volume assignments, trash zone roots and trash item origins and restore destinations under `/mnt` to `/mnt/volumes`. A marker in the same database transaction keeps a retried migration from rewriting those paths twice.
 
 `FileBrowser` exists only after [Import Files from File Browser](#import-files-from-file-browser) has run; it is an ordinary location: rename or remove it with the [Locations](#locations-add-rename-remove) actions, or move its contents into `Files` from the UI.
 
@@ -95,19 +95,17 @@ The application's database is `/config/app.db`. Search and folder-size indexes l
 
 ## File Models
 
-One model: the two secrets the package owns, and its record of shared volumes.
+One model: the two secrets the package owns.
 
-| File           | Format | Modelled                | Written by                                                             |
-| -------------- | ------ | ----------------------- | ---------------------------------------------------------------------- |
-| `startos.json` | JSON   | Yes — `FileHelper.json` | Install, the Set Admin Password action, and the `volume-paths` oneshot |
+| File           | Format | Modelled                 | Written by                                 |
+| -------------- | ------ | ------------------------ | ------------------------------------------ |
+| `startos.json` | JSON   | Yes — `FileHelper.json` | Install and the Set Admin Password action |
 
 NextExplorer has no configuration file worth binding: it is configured entirely by environment variables, plus a JSON file and SQLite tables it manages itself.
 
 **Yours, but only through the action:** `adminPassword`. It is written by Set Admin Password and read into `AUTH_ADMIN_PASSWORD` on every start, so it is the source of truth for that account rather than whatever NextExplorer has stored.
 
 **Seeded once and then fixed:** `sessionSecret`, generated at install and never rewritten. It signs the persistent sessions; if it goes missing the package refuses to start rather than switching to upstream's separately managed secret and invalidating existing cookies.
-
-**Written on every start:** `sharedVolumes`, volume ID to the name NextExplorer's database last recorded for it — see [Shared Volumes](#shared-volumes). Do not edit it: a wrong name makes the next start rewrite or forget the wrong paths.
 
 A hand edit to either secret survives — nothing re-asserts them — and `main` holds both with `.const()`, so writing one restarts the service and the new value reaches the container without any further step. That is what carries a rotated password through while the service is running; it is not a reason to edit the file by hand.
 
@@ -144,7 +142,7 @@ There is no first-run screen. Install seeds the store and then asks you for the 
 
 On every start thereafter, before the daemon:
 
-- `main` creates `Files` on `data` if it holds no location, and `_users`, and binds each into `/mnt/volumes`.
+- `main` prepares and binds the directories on `data`, including `_users`, into `/mnt/volumes`.
 - The `prepare-storage` oneshot runs as root in `storage-sub`, which mounts `data` whole at `/data` and no shared volume, and hands it to uid 1000. The image's own entrypoint chowns `/config` and `/cache` but never the storage, and the resulting failure is a quiet one — browsing works and every write returns `EACCES` — so if uploads and folder creation fail while the UI is otherwise fine, that oneshot's log line is the first thing to read.
 - The `volume-paths` oneshot carries NextExplorer's database across shared-volume renames and revocations — see [Shared Volumes](#shared-volumes).
 
@@ -159,7 +157,7 @@ The manifest declares `sharedVolumes: true`, which is what requires StartOS 0.4.
 - **Who sees it:** administrators, at once. Other accounts see it only once an administrator adds it in their **Volumes** tab, like any location (`USER_VOLUMES` is forced on).
 - **What read/write allows:** everything NextExplorer does to a location — upload, create, rename, move and delete, including into its trash. NextExplorer keeps trash and file versions in a `.nextexplorer` directory at the top of the volume, which other services granted the same volume will see. Files are written as uid 1000; on a CIFS volume they appear owned by `nobody`.
 - **Not backed up:** a StartOS backup of NextExplorer does not include shared volumes. They are backed up on their own.
-- **Name conflicts:** a volume whose name equals a location's, `_users`, `personal`, `share` or `volumes` (case-insensitively for the last four), or starts with `.`, is not mounted; the location keeps its place. The location actions refuse a name a granted volume already has.
+- **Names not mounted:** a name in use by a location, reserved by NextExplorer (`_users`, `personal`, `share`, `volumes`, `thumbs.db`), beginning with a dot, containing a backslash, or longer than 255 bytes. Location creation does not take a granted name.
 
 ### Health check
 
@@ -167,14 +165,14 @@ The manifest declares `sharedVolumes: true`, which is what requires StartOS 0.4.
 
 ### Renames and revocations
 
-NextExplorer identifies everything by path. An administrator's favorites, recent destinations and folder view preferences, `volume` share links, and the access rules start with the location name; per-account volume assignments, trash zones and trash item origins hold the absolute path. A rename moves the mountpoint, so the `volume-paths` oneshot rewrites them before NextExplorer starts.
+The `volume-paths` oneshot stores the effective names by volume ID in `/config/app.db`. It commits that record in the same SQLite transaction as the path changes, before NextExplorer starts.
 
-`startos.json` records, by volume ID, the name the database last used for each mounted volume. On every start the oneshot compares it with the grants and, in one SQLite transaction run with the image's own `better-sqlite3`:
+- **Renamed volume:** moves administrator favorites, recent destinations and folder preferences, volume-space shares (including those kept in trash), account assignment paths, trash paths, access rules and indexing exclusions. Non-admin favorites and preferences still use the label of their assignment.
+- **Offline or not shown:** preserves bindings while the grant remains. When a name cannot be mounted, its bindings point at an unmounted path until the volume can be shown again.
+- **Revoked volume:** removes direct account assignments and active and suspended share links under the volume. A share tied to an account assignment is retired with that assignment.
+- **New mount name:** retires stale direct assignments and shares at that name before exposing the volume, including ones left by a removed package-owned location. The search and folder-size indexes are rebuilt after a change in mount names.
 
-- **Renamed volume:** moves every path above from the old name to the new one. Non-admin accounts' rows are left alone: they use the label their assignment gives the volume, which a rename does not change.
-- **Revoked volume, or one now hidden by a name conflict:** forgets the administrators' favorites, recent destinations and preferences under it, its `volume` share links, every account's assignment of it and the access rules under it. A different volume that later takes the same name therefore starts with no share link or assignment pointing into it.
-
-A restored backup records the volume IDs of the server it was taken on, and restored shared volumes get new IDs, so the first start after a restore forgets those paths.
+Restored shared volumes get new IDs and no grants. Old IDs missing from the restored service's grants are handled as revocations.
 
 ## Actions
 
@@ -201,12 +199,12 @@ Three actions in the **Locations** group manage the directories at the top of th
 
 Common to all three:
 
-- **Names:** trimmed; must not start with `.` or contain `/`; must not be `_users` or one of the path prefixes NextExplorer routes before it looks at a location (`personal`, `share`, `volumes`, compared case-insensitively); must not collide with an existing entry on `data` or with a granted shared volume's name.
+- **Names:** trimmed, at most 255 bytes, no leading dot or path separators. A name reserved by NextExplorer, in use on `data`, or granted as a shared volume is not available.
 - **Availability:** any status. Locations are bound when the service starts, so a change made while it runs restarts it.
 - **Removal bypasses trash:** the action deletes the whole location, including its reserved `.nextexplorer` directory and all retained trash and versions.
 - **Cost:** instant, except that Remove takes as long as deleting the tree.
 - **What a rename or removal breaks:** NextExplorer stores per-account volume assignments and share links by path, so accounts given the location in their Volumes tab lose it and share links into it stop resolving. Other services pointed at the path must be re-pointed. Nextcloud's external-storage entries follow on Nextcloud's next start, and the action's result says so when Nextcloud is installed.
-- **`Files`:** `main` recreates it only when `data` holds no location, so renaming or removing `Files` sticks while any other location exists.
+- **`Files`:** the default location is created only when `data` holds no location.
 - **Outputs:** a one-line confirmation.
 
 ### Import Files from File Browser
@@ -250,8 +248,8 @@ A failure can mean startup work is still running or the process is down or crash
 `data` and `config` are copied wholesale — `sdk.Backups.ofVolumes('data', 'config')`. No dump step.
 
 - **Included:** every file the user has stored, retained trash and file versions, the SQLite database with its accounts and shares, the uploaded branding, and the package store — so the admin credential and the session secret.
-- **Excluded:** `cache`, and every shared volume. It holds thumbnails, sessions, and search/folder-size indexes. Restoring without it costs users a re-login and regeneration of thumbnails and enabled indexes.
-- **Restore:** complete. Accounts and passwords return as they were, so the install task does not reappear.
+- **Excluded:** every shared volume, and `cache` (thumbnails, sessions and search/folder-size indexes). After restore, users sign in again and NextExplorer rebuilds its caches.
+- **Restore:** accounts and passwords return as they were, so the install task does not reappear. Shared-volume bindings follow the rules above.
 
 The database is SQLite and StartOS quiesces the service before syncing, so it is captured at rest rather than hot.
 

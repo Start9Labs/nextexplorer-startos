@@ -12,7 +12,7 @@ import {
   volumePath,
   volumeRoot,
 } from './utils'
-import { pathOps, rewritePaths } from './volumePaths'
+import { reconcileVolumePaths } from './volumePaths'
 
 export const main = sdk.setupMain(async ({ effects }) => {
   console.info(i18n('Starting NextExplorer'))
@@ -28,7 +28,9 @@ export const main = sdk.setupMain(async ({ effects }) => {
     throw new Error('Generated secrets are missing from the package store')
   }
 
-  const locations = await prepareLocations()
+  // Granting, revoking, renaming or changing a volume re-runs main.
+  const grants = await sdk.getSharedVolumes(effects).const()
+  const locations = await prepareLocations(grants.map((volume) => volume.name))
 
   const subcontainer = sdk.SubContainer.of(
     effects,
@@ -37,19 +39,18 @@ export const main = sdk.setupMain(async ({ effects }) => {
     'nextexplorer-sub',
   )
 
-  // Granting, revoking, renaming or changing a volume re-runs main.
-  const grants = await sdk.getSharedVolumes(effects).const()
   const mounted: string[] = []
   const unavailable: string[] = []
   const conflicts: string[] = []
-  const owned: Record<string, string> = {}
+  const paths: Record<string, string | null> = {}
   for (const volume of grants) {
     const conflict = sharedVolumeConflict(volume.name, locations)
     if (conflict) {
+      paths[volume.id] = null
       conflicts.push(`${volume.name} (${conflict})`)
       continue
     }
-    owned[volume.id] = volume.name
+    paths[volume.id] = volume.name
     const outcome = await subcontainer.tryMountSharedVolume({
       id: volume.id,
       mountpoint: volumePath(volume.name),
@@ -78,13 +79,7 @@ export const main = sdk.setupMain(async ({ effects }) => {
       subcontainer,
       exec: {
         fn: async (subcontainer) => {
-          const recorded =
-            (await storeJson.read((s) => s.sharedVolumes).once()) ?? {}
-          await rewritePaths(subcontainer, pathOps(recorded, owned))
-          // Replaces the record: a merge would keep revoked volumes.
-          await storeJson.update(effects, (store) =>
-            store ? { ...store, sharedVolumes: owned } : null,
-          )
+          await reconcileVolumePaths(subcontainer, paths)
           return null
         },
       },

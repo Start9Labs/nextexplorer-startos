@@ -1,7 +1,7 @@
 import { IMPOSSIBLE, VersionInfo } from '@start9labs/start-sdk'
 import { sdk } from '../sdk'
-import { volumeRoot } from '../utils'
-import { rewritePaths } from '../volumePaths'
+import { configMounts } from '../utils'
+import { migrateVolumeRoot } from '../volumePaths'
 
 export const current = VersionInfo.of({
   version: '4.0.1:3',
@@ -23,15 +23,9 @@ export const current = VersionInfo.of({
       await sdk.SubContainer.withTemp(
         effects,
         { imageId: 'nextexplorer' },
-        sdk.Mounts.of().mountVolume({
-          volumeId: 'config',
-          subpath: null,
-          mountpoint: '/config',
-          readonly: false,
-        }),
+        configMounts,
         'move-volume-root',
-        (sub) =>
-          rewritePaths(sub, [{ op: 'moveRoot', from: '/mnt', to: volumeRoot }]),
+        (sub) => migrateVolumeRoot(sub, '/mnt'),
       )
     },
     down: IMPOSSIBLE,

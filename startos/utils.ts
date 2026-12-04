@@ -26,19 +26,19 @@ export const randomPassword = {
 
 export const volumePath = (name: string) => `${volumeRoot}/${name}`
 
-const packageMounts = sdk.Mounts.of()
-  .mountVolume({
-    volumeId: 'config',
-    subpath: null,
-    mountpoint: configPath,
-    readonly: false,
-  })
-  .mountVolume({
-    volumeId: 'cache',
-    subpath: null,
-    mountpoint: cachePath,
-    readonly: false,
-  })
+export const configMounts = sdk.Mounts.of().mountVolume({
+  volumeId: 'config',
+  subpath: null,
+  mountpoint: configPath,
+  readonly: false,
+})
+
+const packageMounts = configMounts.mountVolume({
+  volumeId: 'cache',
+  subpath: null,
+  mountpoint: cachePath,
+  readonly: false,
+})
 
 export const dataMounts = sdk.Mounts.of().mountVolume({
   volumeId: 'data',
@@ -63,12 +63,17 @@ export const appMounts = (locations: string[]) =>
 // `personal`, `share` and `volumes` are path prefixes NextExplorer routes before it looks at a location.
 const reservedNames = [usersDir, 'personal', 'share', 'volumes']
 
-const isReserved = (name: string) => reservedNames.includes(name.toLowerCase())
+const isReserved = (name: string) =>
+  reservedNames.includes(name.toLowerCase()) || name === 'thumbs.db'
 
 export const locationNamePattern = {
-  regex: '^[^./][^/]*$',
-  description: i18n('Cannot start with a dot or contain a slash'),
+  regex: String.raw`^[^./\\][^/\\]*$`,
+  description: i18n('Cannot start with a dot or contain a slash or backslash'),
 }
+
+const locationNameRegex = new RegExp(locationNamePattern.regex)
+const unusableName = (name: string) =>
+  !locationNameRegex.test(name) || Buffer.byteLength(name) > 255
 
 export const listLocations = async () =>
   (await readdir(sdk.volumes.data.path, { withFileTypes: true }))
@@ -80,23 +85,28 @@ export const listLocations = async () =>
 
 export const makeLocation = async (name: string) => {
   const path = sdk.volumes.data.subpath(name)
-  await mkdir(path, { recursive: true })
+  await mkdir(path)
   await chown(path, 1000, 1000)
 }
 
 // The locations to bind, creating Files on a volume that has none.
-export const prepareLocations = async () => {
-  await makeLocation(usersDir)
+export const prepareLocations = async (sharedNames: string[]) => {
+  await mkdir(sdk.volumes.data.subpath(usersDir), { recursive: true })
   const locations = await listLocations()
   if (locations.length) return locations
-  await makeLocation(defaultLocation)
-  return [defaultLocation]
+  const taken = new Set([...sharedNames, ...(await readdir(sdk.volumes.data.path))])
+  let name = defaultLocation
+  for (let suffix = 2; taken.has(name); suffix++) {
+    name = `${defaultLocation} (${suffix})`
+  }
+  await makeLocation(name)
+  return [name]
 }
 
 export const checkNewLocationName = async (effects: T.Effects, raw: string) => {
   const name = raw.trim()
-  if (!new RegExp(locationNamePattern.regex).test(name)) {
-    throw new Error(locationNamePattern.description)
+  if (unusableName(name)) {
+    throw new Error(i18n('NextExplorer cannot use the name ${name}', { name }))
   }
   if (isReserved(name)) {
     throw new Error(i18n('${name} is reserved by NextExplorer', { name }))
@@ -116,8 +126,8 @@ export const checkNewLocationName = async (effects: T.Effects, raw: string) => {
 
 // Why a granted volume cannot take its place beside the locations, or null.
 export const sharedVolumeConflict = (name: string, locations: string[]) =>
-  name.startsWith('.') || isReserved(name)
-    ? i18n('${name} is a name NextExplorer reserves or hides', { name })
+  unusableName(name) || isReserved(name)
+    ? i18n('NextExplorer cannot use the name ${name}', { name })
     : locations.includes(name)
       ? i18n('a location is also named ${name}', { name })
       : null

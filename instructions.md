@@ -55,7 +55,7 @@ Trash and file versions are enabled by default. Deleted files and earlier versio
 A shared volume is storage you create in StartOS, outside any one service: a folder on the server, an attached drive, or a network share. Give one to NextExplorer and it appears under **Locations** beside **Files**, under the volume's name.
 
 1. In StartOS, open **System → Shared Volumes** and create a volume, or pick one you already have.
-2. Give NextExplorer access to it, there or on this service's **Shared Volumes** tab. **Read** lets NextExplorer browse and download its files. **Read/write** lets anyone who can open it in NextExplorer upload, rename, move and delete files there, including into NextExplorer's trash, which it keeps in a hidden `.nextexplorer` folder on the volume.
+2. Give NextExplorer access to it, there or on this service's **Shared Volumes** tab. **Read** lets NextExplorer browse and download its files. **Read/write** lets NextExplorer upload, rename, move and delete files there for users with write access. Deleted files can go into NextExplorer's trash, in a hidden `.nextexplorer` folder on the volume.
 3. NextExplorer restarts by itself and the volume is listed under **Locations**.
 
 Things to know:
@@ -65,7 +65,7 @@ Things to know:
 - **Renaming the volume in StartOS keeps things working.** Your favorites, share links, access rules and the accounts you gave it to follow the new name.
 - **Removing NextExplorer's access forgets what pointed into the volume:** share links, favorites, access rules, and the accounts you gave it to. Giving access again does not bring them back.
 - **If a volume is offline** (an unplugged drive, a network share that is down), NextExplorer keeps running, the volume shows empty, and the **Shared Volumes** health check names it.
-- **A volume with the same name as one of your locations is not shown**, and the health check says so. Rename one of them.
+- **A volume with a name NextExplorer cannot use is not shown**, and the health check says why. Rename it or, if a location has the same name, rename that location. If the grant is still in place, the volume keeps its links and assignments.
 - Giving, removing or changing access restarts the service, which takes a few seconds.
 
 ### Sharing
@@ -86,7 +86,7 @@ Your own account is the administrator and always sees every folder.
 
 **Add Location**, **Rename Location**, **Remove Location** — in the **Locations** group. Manage the top-level folders listed under Locations in NextExplorer, which NextExplorer itself cannot create, rename or delete. Rename and Remove each start by choosing a location, and Remove asks you to type its name to confirm. Each restarts NextExplorer if it is running, which takes a few seconds. Renaming or removing one breaks everything that refers to it by name: accounts you gave it to in their **Volumes** tab, share links to files inside it, and other services pointed at it. **Remove Location deletes everything in the location, permanently.**
 
-**Import Files from File Browser** — copies the files stored in File Browser or FileBrowser Quantum into a location called FileBrowser. Files only; see [Coming from File Browser](#coming-from-file-browser). Shown only while File Browser is installed.
+**Import Files from File Browser** — copies the files stored in File Browser or FileBrowser Quantum into a location called FileBrowser. If a shared volume is already named FileBrowser, rename it or remove NextExplorer's grant before importing. Files only; see [Coming from File Browser](#coming-from-file-browser). Shown only while File Browser is installed.
 
 Change the admin password **here**, not inside NextExplorer. StartOS re-applies the stored password every time the service starts, so a change made in NextExplorer's own settings page will be undone on the next restart. This applies only to the admin account you were given at setup — passwords for accounts you create inside NextExplorer work normally and are never touched.
 
