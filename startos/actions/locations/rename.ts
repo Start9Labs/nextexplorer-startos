@@ -6,6 +6,7 @@ import {
   listLocations,
   locationNamePattern,
   nextcloudHint,
+  reloadLocations,
 } from '../../utils'
 
 const { InputSpec, Value, Variants } = sdk
@@ -66,8 +67,9 @@ export const renameLocation = sdk.Action.withInput(
     if (input.location.value.newName.trim() === from) {
       throw new Error(i18n('Enter a name different from the current one'))
     }
-    const to = await checkNewLocationName(input.location.value.newName)
+    const to = await checkNewLocationName(effects, input.location.value.newName)
     await rename(sdk.volumes.data.subpath(from), sdk.volumes.data.subpath(to))
+    await reloadLocations(effects)
 
     return {
       version: '1',
