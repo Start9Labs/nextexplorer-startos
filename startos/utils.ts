@@ -27,21 +27,21 @@ export const randomPassword = {
 export const volumePath = (name: string) => `${volumeRoot}/${name}`
 
 export const configMounts = sdk.Mounts.of().mountVolume({
-  volumeId: 'config',
+  volume: sdk.volumes.config,
   subpath: null,
   mountpoint: configPath,
   readonly: false,
 })
 
 const packageMounts = configMounts.mountVolume({
-  volumeId: 'cache',
+  volume: sdk.volumes.cache,
   subpath: null,
   mountpoint: cachePath,
   readonly: false,
 })
 
 export const dataMounts = sdk.Mounts.of().mountVolume({
-  volumeId: 'data',
+  volume: sdk.volumes.data,
   subpath: null,
   mountpoint: dataPath,
   readonly: false,
@@ -52,7 +52,7 @@ export const appMounts = (locations: string[]) =>
   [usersDir, ...locations].reduce(
     (mounts, name) =>
       mounts.mountVolume({
-        volumeId: 'data',
+        volume: sdk.volumes.data,
         subpath: name,
         mountpoint: volumePath(name),
         readonly: false,
