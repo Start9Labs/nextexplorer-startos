@@ -39,7 +39,7 @@ const dict = {
   // init/watchFileBrowser.ts
   'File Browser is installed on this server. NextExplorer can import its files into a location of its own. Only the files come across: accounts, passwords, folder permissions and share links do not, and you will re-create those in NextExplorer.': 25,
   // utils.ts
-  'Cannot start with a dot or contain a slash': 26,
+  'Cannot start with a dot or contain a slash or backslash': 26,
   '${name} is reserved by NextExplorer': 27,
   'A location named ${name} already exists': 28,
   'Nextcloud picks up the change the next time it starts.': 29,
@@ -71,6 +71,17 @@ const dict = {
   'Must match the location name exactly': 53,
   'Enter a name different from the current one': 54,
   'The current admin password stops working.': 55,
+
+  // main.ts, shared volumes
+  'Shared Volumes': 56,
+  'Shown beside your locations: ${names}': 57,
+  'Not available: ${names}': 58,
+  'Not shown: ${names}': 59,
+
+  // utils.ts, shared volumes
+  'A shared volume named ${name} is given to NextExplorer': 60,
+  'NextExplorer cannot use the name ${name}': 61,
+  'a location is also named ${name}': 62,
 } as const
 
 /**
