@@ -36,7 +36,7 @@
 
 ## Image and Container Runtime
 
-The upstream image is used with its own entrypoint, and one subcontainer runs the service. The root `Dockerfile` replaces its `node` binary with `node:24.22.1-alpine3.24`'s, a temporary layer that comes out once upstream ships an image on Node 24.22.1 or later. A Node/Express backend serves the API and the prebuilt Vue SPA from a single port.
+The upstream image is used with its own entrypoint, and one subcontainer runs the service. The root `Dockerfile` replaces its `node` binary with `node:24.22.1-alpine3.24`'s, a temporary layer that comes out once upstream ships an image on Node 24.22.1 or later. It also patches the backend’s copy engine selection for [CIFS shared volumes](#shared-volumes). A Node/Express backend serves the API and the prebuilt Vue SPA from a single port.
 
 | Property      | Value                                                                 |
 | ------------- | --------------------------------------------------------------------- |
@@ -54,7 +54,7 @@ Only Docker Hub is a valid source for this image. A GHCR mirror exists but was n
 
 ### StartOS-managed environment variables
 
-Eight are set, and each is applied on every start rather than only at install.
+Each variable is applied on every start rather than only at install.
 
 | Variable              | Why                                                                                                                                               |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -157,7 +157,8 @@ The manifest declares `sharedVolumes: true`, which is what requires StartOS 0.4.
 `main` reads the grants with `.const()`, so a grant, revocation, rename, access change or availability change restarts the service. Each granted volume is mounted with `tryMountSharedVolume` at `/mnt/volumes/<volume name>`, read-only or writable as granted, so it appears under **Locations** beside the package's own. A volume that is offline is skipped rather than failing the start: StartOS leaves an inaccessible placeholder at its mountpoint, and NextExplorer lists it with nothing inside.
 
 - **Who sees it:** administrators, at once. Other accounts see it only once an administrator adds it in their **Volumes** tab, like any location (`USER_VOLUMES` is forced on).
-- **What read/write allows:** everything NextExplorer does to a location — upload, create, rename, move and delete, including into its trash. NextExplorer keeps trash and file versions in a `.nextexplorer` directory at the top of the volume, which other services granted the same volume will see. Files are written as uid 1000; on a CIFS volume they appear owned by `nobody`.
+- **What read/write allows:** everything NextExplorer does to a location — upload, create, copy, rename, move and delete, including into its trash. NextExplorer keeps trash and file versions in a `.nextexplorer` directory at the top of the volume, which other services granted the same volume will see. Files are written as uid 1000; on a CIFS volume they appear owned by `nobody`.
+- **Copying to CIFS:** StartOS permits writing but not setting explicit timestamps on these mounts. Copies and the copy step of cross-volume moves into CIFS use NextExplorer’s stream engine, which keeps the copy when the mount refuses to preserve timestamps. Other destinations and directory deletion keep upstream’s native engine.
 - **Not backed up:** a StartOS backup of NextExplorer does not include shared volumes. They are backed up on their own.
 - **Names not mounted:** a name in use by a location, reserved by NextExplorer (`_users`, `personal`, `share`, `volumes`, `thumbs.db`), beginning with a dot, containing a backslash, or longer than 255 bytes. Location creation does not take a granted name.
 
@@ -276,7 +277,7 @@ Note the size implication: `data` is the whole file tree, so the backup is as la
 
 ```yaml
 package_id: nextexplorer
-image: nxzai/explorer # + root Dockerfile (Node runtime)
+image: nxzai/explorer # + root Dockerfile (Node runtime and CIFS copy patch)
 architectures:
   - x86_64
   - aarch64
