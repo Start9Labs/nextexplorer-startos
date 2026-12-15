@@ -1,0 +1,105 @@
+--- a/backend/src/services/fileTransferService.js
++++ b/backend/src/services/fileTransferService.js
+@@ -556,11 +556,25 @@
+   await fs.symlink(await fs.readlink(sourcePath), destinationPath);
+ };
+
+-// Recursively copy a file/dir, reporting copied bytes. It returns the actual
+-// copied byte count, so folder-size updates never need a second filesystem walk.
++const CIFS_SUPER_MAGIC = 0xff534d42;
++const SMB2_SUPER_MAGIC = 0xfe534d42;
++
++// StartOS CIFS mounts let the service write data but deny explicit timestamps.
++const isCifsCopyDestination = async (destinationPath) => {
++  if (process.platform !== 'linux') return false;
++  const { type } = await fs.statfs(path.dirname(destinationPath));
++  const magic = type >>> 0;
++  return magic === CIFS_SUPER_MAGIC || magic === SMB2_SUPER_MAGIC;
++};
++
++/** Copies to a fresh path in an existing directory. Returns bytes copied when known. */
+ const copyEntryWithProgress = async (sourcePath, destinationPath, isDirectory, onBytes, signal) => {
+   throwIfCancelled(signal);
+-  if (nativeTransferEnabled() && nativeToolUsable('rsync')) {
++  if (
++    nativeTransferEnabled() &&
++    nativeToolUsable('rsync') &&
++    !(await isCifsCopyDestination(destinationPath))
++  ) {
+     const stats = await fs.lstat(sourcePath);
+     try {
+       if (stats.isDirectory()) {
+@@ -588,12 +602,18 @@
+       recordUnusableNativeTool('rsync', error);
+     }
+   }
++  return copyEntryWithStreams(sourcePath, destinationPath, isDirectory, onBytes, signal);
++};
++
++const copyEntryWithStreams = async (sourcePath, destinationPath, isDirectory, onBytes, signal) => {
++  throwIfCancelled(signal);
+   if (!isDirectory) {
+     const stats = await fs.lstat(sourcePath);
+     if (stats.isSymbolicLink()) {
+       await copySymbolicLink(sourcePath, destinationPath);
+       return 0;
+     }
++    if (!stats.isFile()) throw new ValidationError('Cannot stream a special file.');
+     await copyFileWithProgress(sourcePath, destinationPath, stats.mode, onBytes, signal);
+     return stats.size;
+   }
+@@ -602,10 +622,9 @@
+   const entries = await fs.readdir(sourcePath, { withFileTypes: true });
+   let copiedBytes = 0;
+   for (const entry of entries) {
+-    throwIfCancelled(signal);
+     const src = path.join(sourcePath, entry.name);
+     const dest = path.join(destinationPath, entry.name);
+-    copiedBytes += await copyEntryWithProgress(src, dest, entry.isDirectory(), onBytes, signal);
++    copiedBytes += await copyEntryWithStreams(src, dest, entry.isDirectory(), onBytes, signal);
+   }
+   return copiedBytes;
+ };
+--- a/backend/tests/services/native-rsync-transfer.test.js
++++ b/backend/tests/services/native-rsync-transfer.test.js
+@@ -92,6 +92,40 @@
+     });
+   });
+
++  it.skipIf(process.platform !== 'linux')('streams copies only onto CIFS', async () => {
++    const { service, volume, user, commands } = await setup();
++    const album = path.join(volume, 'Source', 'Album');
++    const earlier = new Date('2020-01-01T00:00:00Z');
++    await fs.mkdir(album, { recursive: true });
++    await fs.chmod(album, 0o700);
++    await fs.writeFile(path.join(album, 'song.txt'), 'contents');
++    await fs.utimes(album, earlier, earlier);
++    await fs.mkdir(path.join(volume, 'CIFS'));
++    await fs.mkdir(path.join(volume, 'Local'));
++
++    const statfs = fs.statfs;
++    vi.spyOn(fs, 'statfs').mockImplementation(async (directory) =>
++      path.basename(directory) === 'CIFS' ? { type: 0xfe534d42 } : statfs(directory)
++    );
++    const utimes = vi.spyOn(fs, 'utimes').mockRejectedValueOnce(
++      Object.assign(new Error('Explicit timestamps are unavailable'), { code: 'EPERM' })
++    );
++    const items = [{ path: 'Source', name: 'Album' }];
++
++    await runTransfer(service, items, 'CIFS', 'copy', { user });
++
++    expect(await readTree(path.join(volume, 'CIFS', 'Album'))).toEqual({ 'song.txt': 'contents' });
++    expect(utimes).toHaveBeenCalled();
++    expect(commands).not.toContain('rsync');
++
++    await runTransfer(service, items, 'Local', 'copy', { user });
++
++    expect(commands).toContain('rsync');
++    const local = await fs.stat(path.join(volume, 'Local', 'Album'));
++    expect(local.mode & 0o777).toBe(0o700);
++    expect(local.mtimeMs).toBe(earlier.getTime());
++  });
++
+   it('copies a file beside one of the same name, leaving that one untouched', async () => {
+     const { service, volume, user, commands } = await setup();
+     await fs.mkdir(path.join(volume, 'Source'), { recursive: true });

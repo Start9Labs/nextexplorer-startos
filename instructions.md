@@ -61,6 +61,7 @@ A shared volume is storage you create in StartOS, outside any one service: a fol
 Things to know:
 
 - **Only you see it at first.** The admin account sees every location. Other accounts see a shared volume only after you add it in their **Volumes** tab, the same as **Files**.
+- **Copied files on network shares may show a new modification date.** The share can refuse to preserve the original date even when it allows the copy.
 - **A StartOS backup of NextExplorer does not include shared volumes.** Back each volume up on its own.
 - **Favorites, share links and account assignments follow a rename in StartOS.** If the new name already has access rules or is used as an account's volume label, check the rules after the rename: access can become more restrictive.
 - **Removing NextExplorer's access forgets what pointed into the volume:** share links, favorites, access rules, and the accounts you gave it to. Giving access again does not bring them back.

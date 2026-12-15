@@ -28,7 +28,9 @@ Two traps:
 
 ## Applying the bump
 
-Edit `startos/manifest/index.ts` and set the `IMAGE` build arg to `nxzai/explorer:<new tag>`. While the root `Dockerfile` exists, keep it unless the new image's `NODE_VERSION` is 24.22.1 or later; if it is, delete it and put `source: { dockerTag: '<new image>' }` back.
+Edit `startos/manifest/index.ts` and set the `IMAGE` build arg to `nxzai/explorer:<new tag>`. Check out the same tag in `upstream-project` and refresh the [carried patch](patches/README.md) if it still applies. If the image changes Alpine release, check the build stage's `patch` package pin on both architectures.
+
+Remove the Node override once the new image's `NODE_VERSION` is 24.22.1 or later. Remove the `Dockerfile` and use `source: { dockerTag: '<new image>' }` once neither the Node override nor the patch is needed.
 
 For feature or breaking releases, check `backend/src/config/env.js` for changes to the environment variables the package sets — `AUTH_ADMIN_EMAIL`, `AUTH_ADMIN_PASSWORD`, `SESSION_SECRET`, `TRUST_PROXY`, `TERMINAL_ENABLED`, `USER_VOLUMES`, `USER_DIR_ENABLED`. That file is the single source of truth for configuration; there are no CLI flags.
 
